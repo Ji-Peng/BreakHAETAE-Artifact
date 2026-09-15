@@ -1,0 +1,16 @@
+# Fetched third-party reference implementation (pinned; see scripts/fetch_reference.sh)
+third_party/
+
+# Build output
+collector/bin/
+gpu/bin/
+*.o
+*.log
+
+# Run output
+demo_work/
+selftest_work/
+
+# Python
+__pycache__/
+*.pyc
