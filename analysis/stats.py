@@ -44,10 +44,30 @@ THE THREE INVARIANTS
 All three ABORT.  Nothing here skips and continues: a violated invariant raises,
 because silently dropping or silently summing data is how an analysis ends up
 reporting a number that cannot be defended.
+
+THE ONE EXCEPTION, AND IT IS OPT-IN AND LOUD
+--------------------------------------------
+One shipped input predates the band-carrying file format: the HAETAE-120 key-A
+campaign statistics were written by a collector that recorded no message band at
+all.  Invariant 3 therefore cannot be re-verified for that file -- not weakly,
+not partially; the metadata it would check does not exist.  Such a file declares
+the gap in its own header, in `bands_absent_cnt`, and this module REFUSES it by
+default with a message naming the flag that would accept it.  `allow_bandless`
+is that flag; passing it prints a warning to stderr on every load and every
+merge, and the aggregate that results carries `bands_absent_cnt` forward, so a
+downstream reader is told the same thing rather than inheriting a clean-looking
+file.  For those signatures, disjointness rests on the campaign's operating
+discipline at the time and on nothing this code can check.
+
+A bandless count is NOT laundered into the band arithmetic.  It is carried in
+`cnt_unbanded`, and the width-versus-count identity becomes
+`sum(widths) + cnt_unbanded == cnt`, so a file that is partly banded still has
+its banded half checked exactly as before.
 """
 
 import glob
 import os
+import sys
 
 import numpy as np
 
@@ -74,6 +94,25 @@ AGG_FMT = "hpa-agg-1"
 # otherwise a perfectly well-formed file -- right key, right parameter set,
 # right band -- that would simply be summed in.
 SELFTEST_LABEL = "selftest"
+
+# Header field by which a file DECLARES that some of its signatures carry no
+# message band.  A file without this field is an ordinary file and is checked in
+# full; a file with it is refused unless the caller opts in by name.  The field
+# is a COUNT rather than a flag so that the width-versus-count identity stays an
+# identity: sum(band widths) + bands_absent_cnt == cnt.
+BANDLESS_KEY = "bands_absent_cnt"
+
+BANDLESS_FLAG = "--allow-legacy-bands"
+
+
+def warn_bandless(what, cnt):
+    """Say, every time, that invariant 3 was not checked for these signatures."""
+    sys.stderr.write(
+        "[stats] WARNING %s: %d signature(s) carry NO message band, so invariant "
+        "3 (disjoint bands) was NOT checked for them. Accepted only because "
+        "%s was passed. For those signatures disjointness rests on the "
+        "collecting campaign's own discipline and on nothing this code can "
+        "verify.\n" % (what, cnt, BANDLESS_FLAG))
 
 
 class StatsError(RuntimeError):
@@ -111,6 +150,10 @@ class Stats(object):
         self.scalars = {}
         self.bands_lo = []
         self.bands_hi = []
+        # Signatures whose message band was never recorded.  Kept OUT of the
+        # band arithmetic on purpose, so that the banded part of a mixed input
+        # is still checked exactly.
+        self.cnt_unbanded = 0
         # provenance for reporting: label -> [cnt, nbands]
         self.by_label = {}
         self.nfiles = 0
@@ -137,9 +180,9 @@ class Stats(object):
         return self.params.nch
 
     def __repr__(self):
-        return ("<Stats %s cnt=%d files=%d bands=%d key=%s>"
+        return ("<Stats %s cnt=%d files=%d bands=%d unbanded=%d key=%s>"
                 % (self.params.name, self.cnt, self.nfiles, len(self.bands_lo),
-                   self.pkhash[:12]))
+                   self.cnt_unbanded, self.pkhash[:12]))
 
 
 def _as_str(v):
@@ -165,8 +208,14 @@ def atomic_savez(path, payload):
     os.replace(tmp + ".npz", path)
 
 
-def load_part(path, expect_params=None, expect_pkhash=None):
-    """Load one npz (part or aggregate) into a Stats record, checking it."""
+def load_part(path, expect_params=None, expect_pkhash=None, allow_bandless=False):
+    """Load one npz (part or aggregate) into a Stats record, checking it.
+
+    `allow_bandless` accepts a file that DECLARES, in BANDLESS_KEY, that some of
+    its signatures carry no message band.  Without it such a file is refused by
+    name; with it the acceptance is announced on stderr on every load.  It never
+    relaxes anything for a file that does not carry that declaration.
+    """
     try:
         d = np.load(path, allow_pickle=False)
     except Exception as e:               # corrupt, truncated, or mid-replace
@@ -220,6 +269,24 @@ def load_part(path, expect_params=None, expect_pkhash=None):
             raise StatsError("%s: %s has shape %s, expected (%d,)"
                              % (path, k, st.arrays[k].shape, ps.N))
 
+    declared_unbanded = int(d[BANDLESS_KEY]) if BANDLESS_KEY in d.files else 0
+    if declared_unbanded < 0:
+        raise StatsError("%s: negative %s" % (path, BANDLESS_KEY))
+    if declared_unbanded > st.cnt:
+        raise StatsError("%s: %s is %d but the recorded count is only %d"
+                         % (path, BANDLESS_KEY, declared_unbanded, st.cnt))
+    if declared_unbanded:
+        if not allow_bandless:
+            raise StatsError(
+                "%s: %d of its %d signatures carry NO message band (%s=%d in "
+                "the header), so invariant 3 (disjoint bands) cannot be checked "
+                "for them. This file is refused unless %s is passed, which "
+                "accepts it and says so on every run."
+                % (path, declared_unbanded, st.cnt, BANDLESS_KEY,
+                   declared_unbanded, BANDLESS_FLAG))
+        st.cnt_unbanded = declared_unbanded
+        warn_bandless(path, declared_unbanded)
+
     if "bands_lo" in d.files:                                 # aggregate
         st.bands_lo = [int(x) for x in np.asarray(d["bands_lo"]).ravel()]
         st.bands_hi = [int(x) for x in np.asarray(d["bands_hi"]).ravel()]
@@ -244,6 +311,22 @@ def load_part(path, expect_params=None, expect_pkhash=None):
             raise StatsError(
                 "%s: this is SELF-TEST data (label %r), which must never be "
                 "summed into a result." % (path, SELFTEST_LABEL))
+    elif declared_unbanded == st.cnt:
+        # Fully bandless, and it SAID SO in its header; the refusal above
+        # already gave the caller the choice.  A file that merely lacks band
+        # metadata without declaring it falls through to the next branch.
+        st.bands_lo = []
+        st.bands_hi = []
+        if "by_label_names" in d.files:
+            names = [_as_str(x) for x in np.asarray(d["by_label_names"]).ravel()]
+            cnts = [int(x) for x in np.asarray(d["by_label_cnts"]).ravel()]
+            nbs = [int(x) for x in np.asarray(d["by_label_nbands"]).ravel()]
+            st.by_label = dict((n, [c, b]) for n, c, b in zip(names, cnts, nbs))
+            if SELFTEST_LABEL in st.by_label:
+                raise StatsError(
+                    "%s: this aggregate contains SELF-TEST data (label %r), "
+                    "which must never be summed into a result."
+                    % (path, SELFTEST_LABEL))
     else:
         raise StatsError("%s: records no message band, so invariant 3 (disjoint "
                          "bands) cannot be checked. Refusing to merge blind."
@@ -266,11 +349,12 @@ def load_part(path, expect_params=None, expect_pkhash=None):
     # band metadata was altered after it was written.  Both are real, so the
     # test stays.  Case 6 of selftest() exercises it via the second shape.
     total = sum(hi - lo for lo, hi in zip(st.bands_lo, st.bands_hi))
-    if total != st.cnt:
+    if total + st.cnt_unbanded != st.cnt:
         raise StatsError(
-            "%s: band widths sum to %d but the recorded count is %d. The band "
-            "list and the statistics disagree, so neither can be trusted."
-            % (path, total, st.cnt))
+            "%s: band widths sum to %d (plus %d declared bandless) but the "
+            "recorded count is %d. The band list and the statistics disagree, "
+            "so neither can be trusted."
+            % (path, total, st.cnt_unbanded, st.cnt))
     if not st.by_label:
         st.by_label = {"unknown": [st.cnt, len(st.bands_lo)]}
     return st
@@ -319,6 +403,7 @@ def merge(parts, what="merge"):
         for k in SUM_KEYS_S:
             out.scalars[k] += p.scalars[k]
         out.cnt += p.cnt
+        out.cnt_unbanded += p.cnt_unbanded
         out.bands_lo += p.bands_lo
         out.bands_hi += p.bands_hi
         out.nfiles += p.nfiles
@@ -329,9 +414,14 @@ def merge(parts, what="merge"):
 
     check_disjoint(out.bands_lo, out.bands_hi, what)           # invariant 3
     total = sum(hi - lo for lo, hi in zip(out.bands_lo, out.bands_hi))
-    if total != out.cnt:
-        raise StatsError("%s: band widths total %d but the summed count is %d"
-                         % (what, total, out.cnt))
+    if total + out.cnt_unbanded != out.cnt:
+        raise StatsError("%s: band widths total %d (plus %d bandless) but the "
+                         "summed count is %d" % (what, total, out.cnt_unbanded,
+                                                 out.cnt))
+    if out.cnt_unbanded:
+        # Said again here, not only at load time: a merge is where the number a
+        # reader quotes is formed, and this is the sentence that qualifies it.
+        warn_bandless(what, out.cnt_unbanded)
     return out
 
 
@@ -354,6 +444,11 @@ def save_aggregate(st, path, extra=None):
         by_label_nbands=np.array([st.by_label[n][1] for n in names], dtype=np.int64),
         nfiles=st.nfiles,
     )
+    # Carry the gap forward.  Writing it only when non-zero keeps every ordinary
+    # aggregate byte-for-byte what it was, and means a reader of an ordinary
+    # file never has to know this field exists.
+    if st.cnt_unbanded:
+        payload[BANDLESS_KEY] = np.int64(st.cnt_unbanded)
     if extra:
         payload.update(extra)
     atomic_savez(path, payload)
@@ -384,7 +479,7 @@ def expand_inputs(patterns):
 
 
 def load_all(patterns, expect_params=None, expect_pkhash=None,
-             tolerate_unreadable=True):
+             tolerate_unreadable=True, allow_bandless=False):
     """Load every input, returning (parts, transient_failure_messages).
 
     A part can be momentarily unopenable while its checkpoint is replaced, which
@@ -399,7 +494,8 @@ def load_all(patterns, expect_params=None, expect_pkhash=None,
     parts, transient = [], []
     for f in expand_inputs(patterns):
         try:
-            parts.append(load_part(f, expect_params, expect_pkhash))
+            parts.append(load_part(f, expect_params, expect_pkhash,
+                                   allow_bandless=allow_bandless))
         except UnreadableError as e:
             if not tolerate_unreadable:
                 raise
@@ -580,6 +676,64 @@ def selftest(verbose=True):
                 "provenance was lost in aggregation")
         ok.append("an aggregate keeps its constituent bands, so a re-added "
                   "constituent is still caught")
+
+        # 10. A DECLARED-BANDLESS file is REFUSED by default and accepted only
+        #     under the named flag.  THE INPUT THAT MAKES THIS RED is the file
+        #     built two lines below: strip the default-path assertion and a
+        #     campaign aggregate that cannot have invariant 3 checked would be
+        #     summed in silently, which is the whole failure this guards.
+        blp = os.path.join(d, "agg_bandless.npz")
+        z = dict(np.load(aggp))
+        del z["bands_lo"]
+        del z["bands_hi"]
+        z[BANDLESS_KEY] = np.int64(int(z["cnt"]))
+        atomic_savez(blp, z)
+        try:
+            load_part(blp)
+        except StatsError as e:
+            assert BANDLESS_FLAG in str(e), str(e)
+        else:
+            raise AssertionError(
+                "FATAL: a file declaring that it carries no message band was "
+                "accepted without the flag; invariant 3 was skipped in silence")
+        bl = load_part(blp, allow_bandless=True)
+        assert bl.cnt == 2 * cnt and bl.cnt_unbanded == 2 * cnt
+        assert bl.bands_lo == [] and bl.bands_hi == []
+        ok.append("a file declaring bandless signatures is REFUSED by default "
+                  "and accepted only under %s" % BANDLESS_FLAG)
+
+        # 11. The declaration is ARITHMETIC, not an escape hatch.  A file whose
+        #     bands ALREADY account for every signature cannot also claim five
+        #     bandless ones, and the flag does not make that go through.  Red
+        #     input: drop cnt_unbanded from the width identity in load_part.
+        badbl = os.path.join(d, "agg_bandless_bad.npz")
+        z2 = dict(np.load(aggp))          # bands intact and already closing
+        z2[BANDLESS_KEY] = np.int64(5)    # ... so 5 more cannot also be there
+        atomic_savez(badbl, z2)
+        try:
+            load_part(badbl, allow_bandless=True)
+        except StatsError as e:
+            assert "band widths sum to" in str(e), str(e)
+        else:
+            raise AssertionError("a bandless declaration that does not close "
+                                 "the width identity was accepted")
+        ok.append("a bandless declaration that does not close the "
+                  "width-versus-count identity is still REFUSED")
+
+        # 12. The declaration SURVIVES aggregation, so a downstream reader gets
+        #     the same refusal rather than a clean-looking file.  Red input:
+        #     drop the `if st.cnt_unbanded` write in save_aggregate.
+        reagg = os.path.join(d, "agg_bandless_resaved.npz")
+        save_aggregate(bl, reagg)
+        try:
+            load_part(reagg)
+        except StatsError as e:
+            assert BANDLESS_FLAG in str(e), str(e)
+        else:
+            raise AssertionError("re-saving a bandless aggregate laundered the "
+                                 "declaration away")
+        ok.append("re-saving a bandless aggregate carries the declaration "
+                  "forward, so the refusal survives aggregation")
     finally:
         shutil.rmtree(d, ignore_errors=True)
 

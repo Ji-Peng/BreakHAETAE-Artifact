@@ -19,6 +19,11 @@ parameter set; every ORIGINAL band is globally pairwise disjoint; and the band
 widths sum exactly to the count.  Any violation aborts with a non-zero exit and
 NO curve line is written, so a polluted number never reaches the log.
 
+The single exception is --allow-legacy-bands, for the one shipped input written
+before the file format carried a message band at all.  It is opt-in, it is named
+on the command line, and it prints on stderr at every load and every merge that
+invariant 3 was not checked for those signatures.  See stats.py.
+
 THE RECOVERY DECISION IS PUBLIC; GROUND TRUTH IS SEGREGATED
 -----------------------------------------------------------
 Only the PUBLIC KEY is needed to run this, and --pk is the only required key
@@ -118,6 +123,21 @@ def load_public_key(path):
     return ps, blob
 
 
+def _is_npz(path):
+    """True if this file is a zip, i.e. something np.load can open as an npz.
+
+    Decided from the FILE'S OWN BYTES rather than from its extension: a key
+    container named .npz would otherwise be handed to the wrong reader, and both
+    readers fail in ways that read like a corrupt secret rather than like a
+    misidentified format.
+    """
+    try:
+        with open(path, "rb") as fh:
+            return fh.read(4) == b"PK\x03\x04"
+    except OSError:
+        return False
+
+
 def parse_curve(path):
     """Recover (cnt, rho) pairs from an existing curve log, for the T0 fit.
 
@@ -204,9 +224,15 @@ def main(argv=None):
                    help="the target public key: a key container or a raw packed "
                         "public key. This is the ONLY key input the attack needs.")
     p.add_argument("--truth", default=None,
-                   help="key container holding the secret. MONITORING ONLY: "
+                   help="ground truth: a key container holding the secret, or "
+                        "an .npz carrying s1_true and s2_true. MONITORING ONLY: "
                         "used for the correlation and the true error count, and "
                         "never consulted by the endgame or the success criterion.")
+    p.add_argument("--allow-legacy-bands", action="store_true",
+                   help="accept an input that DECLARES it carries no message "
+                        "band, so invariant 3 (disjoint bands) cannot be "
+                        "checked for those signatures. Refused without this; "
+                        "with it, every load and every merge says so on stderr.")
     p.add_argument("--curve", default=None,
                    help="append one line per run; existing points are used for "
                         "the nonlinear least-squares fit of T0")
@@ -230,8 +256,9 @@ def main(argv=None):
         # An input that violates an invariant propagates out of here and stops
         # the run. Only a file that cannot be OPENED -- a checkpoint caught mid
         # replacement -- is tolerated, and it is reported in the curve line.
-        parts, transient = stats_mod.load_all(args.inputs, expect_params=ps,
-                                              expect_pkhash=pkhash)
+        parts, transient = stats_mod.load_all(
+            args.inputs, expect_params=ps, expect_pkhash=pkhash,
+            allow_bandless=args.allow_legacy_bands)
     except stats_mod.StatsError as e:
         sys.stderr.write("[merge] FATAL %s\n" % e)
         return 4
@@ -247,11 +274,39 @@ def main(argv=None):
 
     s1_true = s2_true = None
     if args.truth:
-        tps, tpk, s1_true, s2_true = pk_mod.read_meta(args.truth)
-        if tps is not ps or pk_mod.pkhash_of(tpk) != pkhash:
-            sys.stderr.write("[merge] FATAL --truth is a different key from "
-                             "--pk; refusing to score against the wrong key\n")
-            return 4
+        # Two shapes of ground truth, and the key check is made in BOTH.  A
+        # container carries its own public key, so the hash is recomputed from
+        # it; a bare .npz carries the hash as a recorded field, and a file that
+        # records none is refused rather than assumed to match -- "no evidence
+        # it is the wrong key" is not "evidence it is the right one".
+        if _is_npz(args.truth):
+            try:
+                s1_true, s2_true, thash = pk_mod.read_truth_npz(args.truth)
+            except (OSError, ValueError, KeyError) as e:
+                sys.stderr.write("[merge] FATAL --truth could not be read: %s\n" % e)
+                return 4
+            if not thash:
+                sys.stderr.write(
+                    "[merge] FATAL --truth records no public-key hash, so it "
+                    "cannot be shown to belong to --pk; refusing to score "
+                    "against a key that has not been identified\n")
+                return 4
+            if thash != pkhash:
+                sys.stderr.write("[merge] FATAL --truth is a different key from "
+                                 "--pk; refusing to score against the wrong key\n")
+                return 4
+            if s1_true.shape != (ps.M, ps.N) or s2_true.shape != (ps.K, ps.N):
+                sys.stderr.write(
+                    "[merge] FATAL --truth has shapes %s / %s, but %s needs "
+                    "%s / %s\n" % (s1_true.shape, s2_true.shape, ps.name,
+                                   (ps.M, ps.N), (ps.K, ps.N)))
+                return 4
+        else:
+            tps, tpk, s1_true, s2_true = pk_mod.read_meta(args.truth)
+            if tps is not ps or pk_mod.pkhash_of(tpk) != pkhash:
+                sys.stderr.write("[merge] FATAL --truth is a different key from "
+                                 "--pk; refusing to score against the wrong key\n")
+                return 4
 
     ev = est.evaluate(st, s1_true, s2_true)
     pub, mon = ev["public"], ev["monitoring"]

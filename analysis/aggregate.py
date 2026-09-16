@@ -62,6 +62,9 @@ def main(argv=None):
     p.add_argument("--pkhash", default=None,
                    help="expected public-key hash; enforced when given")
     p.add_argument("--glob", default="part_*.npz")
+    p.add_argument("--allow-legacy-bands", action="store_true",
+                   help="accept an input that DECLARES it carries no message "
+                        "band; see stats.py. Refused without this.")
     p.add_argument("--quiet", action="store_true")
     args = p.parse_args(argv)
 
@@ -70,7 +73,9 @@ def main(argv=None):
         # Only a file that cannot be OPENED is tolerated here; an input that
         # violates an invariant propagates and stops the aggregation, because a
         # published aggregate that quietly omitted one is unverifiable.
-        parts, bad = stats_mod.load_all(pats, expect_pkhash=args.pkhash)
+        parts, bad = stats_mod.load_all(
+            pats, expect_pkhash=args.pkhash,
+            allow_bandless=args.allow_legacy_bands)
     except stats_mod.StatsError as e:
         sys.stderr.write("[agg] FATAL %s\n" % e)
         return 4

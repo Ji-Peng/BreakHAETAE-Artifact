@@ -555,6 +555,38 @@ def read_meta(path):
     return ps, pk, s1, s2
 
 
+def read_truth_npz(path):
+    """(s1_true, s2_true, pkhash or "") from a ground-truth .npz.
+
+    The companion to `read_meta` for ground truth that ships on its own rather
+    than inside a key container.  It reads s1_true/s2_true and, when the file
+    records one, the public-key hash the vectors belong to -- which is what lets
+    the caller refuse to score a candidate against the wrong key.  A file that
+    records no hash gets "" and the caller must decide; it is NOT treated as a
+    match.
+
+    MONITORING ONLY, exactly as `read_meta`'s secret half is: nothing on the
+    recovery path may read this, and the file is named on a --truth flag whose
+    help text says so.
+    """
+    with np.load(path, allow_pickle=False) as blob:
+        names = sorted(blob.files)
+        for want in ("s1_true", "s2_true"):
+            if want not in names:
+                raise ValueError("%s: no '%s'; it carries %s"
+                                 % (path, want, ", ".join(names)))
+        s1 = np.asarray(blob["s1_true"]).astype(np.int64)
+        s2 = np.asarray(blob["s2_true"]).astype(np.int64)
+        h = ""
+        if "pkhash" in names:
+            v = blob["pkhash"]
+            h = v.item() if isinstance(v, np.ndarray) else v
+            if isinstance(h, bytes):
+                h = h.decode()
+            h = str(h)
+    return s1, s2, h
+
+
 def pkhash_of(pk):
     import hashlib
     return hashlib.sha256(bytes(pk)).hexdigest()

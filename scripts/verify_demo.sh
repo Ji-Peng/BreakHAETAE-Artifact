@@ -14,7 +14,8 @@
 #
 # The two keys here are DEMONSTRATION keys, generated fresh for this purpose by
 # scripts/make_demo_key.sh.  They are not the keys the paper recovers, and the
-# recovered vectors are not distributed.  See data/README.md.
+# the campaign keys, their statistics and their recovered vectors are under
+# data/campaign/ and are exercised by `make campaign`.  See data/README.md.
 #
 # Exit code: 0 only if BOTH pairs PASS with their negative control firing.  The
 # verifier's own codes are preserved -- 1 FAIL, 2 CANNOT READ, 3 driver diverged

@@ -11,18 +11,17 @@ from a public key alone, and those two are all this script decides:
 
 The other six rows -- the signature counts, the correlation, the rounding-error
 counts, the endgame support, pk_zero and the coefficient agreement -- are
-properties of a campaign, not of a key.  Nothing here recomputes them, and
-nothing shipped in this artifact can: the campaign statistics and the raw
-signature streams are not distributed (see data/README.md).  A reader who runs
-this script has confirmed that the three keys the paper names are real keys with
-the hashes it prints.  That is a small claim, and it is deliberately the only
-one made.
+properties of a campaign, not of a key, and nothing in THIS script recomputes
+them.  A reader who runs it has confirmed that the three keys the paper names
+are real keys with the hashes it prints.  That is a small claim, and it is
+deliberately the only one this script makes.
 
-The three SECRET vectors are NOT here.  The recovery is exact, so a recovered
-vector IS the signing key of a key that was generated for these experiments;
-publishing one would be publishing key material.  The certificate machinery is
-exercised instead on the two DEMONSTRATION keys under data/demo/, which were
-generated fresh for that purpose and whose secrets are published on purpose.
+The larger one is a different command.  `make campaign` runs the pipeline on the
+campaign sufficient statistics under data/campaign/stats/ and recovers all three
+signing keys from them; what it establishes, and the sense in which it does NOT
+reproduce that table cell for cell, is set out in data/README.md and in the
+claim table of README.md.  Keep the two apart: this script needs nothing but a
+public key, and it is worth having for exactly that reason.
 
 THE EXPECTED VALUES BELOW ARE A TRANSCRIPTION, AND YOU SHOULD TREAT THEM AS ONE
 ------------------------------------------------------------------------------
@@ -80,8 +79,9 @@ def read_key(relpath):
 def main():
     print("%s the two rows of the paper's recovery table that a public key can "
           "settle" % TAG)
-    print("%s (the other six are campaign properties; nothing here recomputes "
-          "them)" % TAG)
+    print("%s (the other six are campaign properties; nothing HERE recomputes "
+          "them -- `make campaign` is the command that does, on the shipped "
+          "statistics)" % TAG)
     print()
     bad = 0
     unreadable = 0

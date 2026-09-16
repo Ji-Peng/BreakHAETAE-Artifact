@@ -10,6 +10,7 @@ gpu/bin/
 # Run output
 demo_work/
 selftest_work/
+campaign_work/
 
 # Python
 __pycache__/
