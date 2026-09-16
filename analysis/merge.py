@@ -302,7 +302,17 @@ def main(argv=None):
                                    (ps.M, ps.N), (ps.K, ps.N)))
                 return 4
         else:
-            tps, tpk, s1_true, s2_true = pk_mod.read_meta(args.truth)
+            # Same courtesy as the .npz branch above.  A file that is neither a
+            # container nor an npz used to come back as a ParamError traceback
+            # out of by_dims, which reads like a corrupt secret key rather than
+            # like a misidentified file.
+            try:
+                tps, tpk, s1_true, s2_true = pk_mod.read_meta(args.truth)
+            except (OSError, ValueError) as e:   # ParamError is a ValueError
+                sys.stderr.write(
+                    "[merge] FATAL --truth %s is neither a key container nor "
+                    "an .npz carrying s1_true/s2_true: %s\n" % (args.truth, e))
+                return 4
             if tps is not ps or pk_mod.pkhash_of(tpk) != pkhash:
                 sys.stderr.write("[merge] FATAL --truth is a different key from "
                                  "--pk; refusing to score against the wrong key\n")
@@ -335,6 +345,14 @@ def main(argv=None):
         now, est.summary_line(ev), groups, est.diagnostic_line(ev))
     if transient:
         line += " unreadable=%d" % len(transient)
+    if st.cnt_unbanded:
+        # THE QUALIFIER TRAVELS WITH THE NUMBER, not only on stderr.  A curve
+        # point summed from statistics whose message bands were never recorded
+        # must not be byte-indistinguishable from one whose invariant 3 was
+        # checked: stderr can be redirected, discarded or captured separately,
+        # and the curve file is the durable product a later fit reads.  The
+        # token is inert for that fit -- parse_curve keys on cnt= and rho=.
+        line += " unbanded=%d" % st.cnt_unbanded
     if mon:
         line += " | MONITORING rho=%.4f nerr=%d/%d T0=%.4e (%s)" % (
             mon["rho"], mon["nerr"], ps.ntot, T0, t0_method)
@@ -362,6 +380,7 @@ def main(argv=None):
         with open(args.save_manifest, "w") as fh:
             json.dump(dict(utc=now, level=ps.name, pkhash=st.pkhash, cnt=st.cnt,
                            nfiles=st.nfiles, nbands=len(rows),
+                           bands_absent_cnt=st.cnt_unbanded,
                            by_label=dict((k, dict(cnt=v[0], nbands=v[1]))
                                          for k, v in st.by_label.items()),
                            bands=[dict(lo=lo, hi=hi) for lo, hi in rows]),
@@ -370,6 +389,10 @@ def main(argv=None):
         rec = dict((k, v) for k, v in pub.items()
                    if isinstance(v, (int, float, str)))
         rec["utc"] = now
+        # Written unconditionally, including as 0.  A field that appears only
+        # when there is something to report cannot be told apart, by a reader
+        # of one file, from a field the writer did not have.
+        rec["bands_absent_cnt"] = st.cnt_unbanded
         rec["monitoring"] = dict((k, float(v)) for k, v in mon.items())
         rec["monitoring_note"] = ("ground truth; for plotting only. The recovery "
                                   "decision is the public certificate.")
@@ -421,9 +444,15 @@ def main(argv=None):
               % (eq, ps.ntot, exact))
     sys.stdout.flush()
     if args.recovered:
+        # pk_zero is RECOMPUTED here rather than written as the literal 1.0
+        # it must be.  The assert above is what makes the literal true, and an
+        # assert disappears under python -O -- which would leave a stored
+        # status field asserting a result nothing had measured.  A field in a
+        # file outlives the run that wrote it, so it has to carry a reading.
         out = dict(s1=s1c, s2=s2c, cnt=st.cnt, support=ks, calib=label,
                    level=ps.name, pkhash=st.pkhash, utc=now,
-                   criterion=pk_mod.SUCCESS_CRITERION, pk_zero=1.0)
+                   criterion=pk_mod.SUCCESS_CRITERION,
+                   pk_zero=float(checker.pk_zero(s1c, s2c)))
         if s1_true is not None:
             out.update(s1_true=s1_true, s2_true=s2_true)
         np.savez(args.recovered, **out)

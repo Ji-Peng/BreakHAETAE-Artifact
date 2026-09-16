@@ -23,10 +23,13 @@ Four of them, and the first is the one that matters:
      key beside it, recomputed here from the bytes, and every truth vector
      records the same hash and lies in that level's legal alphabet.
 
-  5. No shipped aggregate or truth file carries a per-site field.  The campaign
-     aggregates these were built from carried per-site names and counts; those
-     are operational identifiers and were dropped in the conversion rather than
-     in the export, so a copy of the file taken from anywhere is clean.
+  5. No shipped aggregate or truth file carries a per-site identifier, in a
+     field NAME or in a string field's VALUE.  The campaign aggregates these
+     were built from carried per-site names and counts; those are operational
+     identifiers and were dropped in the conversion rather than in the export,
+     so a copy of the file taken from anywhere is clean.  This is a shape check
+     over a short fragment list, not a substitute for the export-time gate,
+     which scans every byte of every member against a much longer list.
 
 Exit 0 all checks passed, 1 a check failed, 2 an input could not be read.
 
@@ -99,8 +102,19 @@ def main():
                     "key %s: the shipped aggregate was ACCEPTED without %s. It "
                     "declares that it carries no message band, so invariant 3 "
                     "was skipped in silence." % (tag, stats_mod.BANDLESS_FLAG))
-            st = stats_mod.load_part(agg, expect_params=ps, expect_pkhash=pkhash,
-                                     allow_bandless=True)
+            try:
+                st = stats_mod.load_part(agg, expect_params=ps,
+                                         expect_pkhash=pkhash,
+                                         allow_bandless=True)
+            except stats_mod.StatsError as e:
+                # Reported, not raised. This is reached exactly when the file
+                # is broken in the way check 1 exists to find, and a stack
+                # trace there reads like a broken harness rather than like a
+                # finding -- which is what this file's docstring promises not
+                # to do.
+                bad += fail("key %s: the shipped aggregate is unusable even "
+                            "with %s: %s" % (tag, stats_mod.BANDLESS_FLAG, e))
+                continue
             with np.load(agg, allow_pickle=False) as blob:
                 header_cnt = int(blob["cnt"])
                 if stats_mod.BANDLESS_KEY not in blob.files:
@@ -165,11 +179,27 @@ def main():
             with np.load(path, allow_pickle=False) as blob:
                 leaks = [f for f in blob.files
                          if any(x in f.lower() for x in FORBIDDEN_FIELD_FRAGMENTS)]
+                # AND THE VALUES, not only the names.  A field NAMED by_label
+                # whose value is a host path passes a name-only scan, and the
+                # fields that actually carried site identifiers in the source
+                # aggregates were string arrays, not oddly named ones.  Only
+                # string-typed members are decoded; the statistics themselves
+                # are floats and cannot hold text.
+                for f in blob.files:
+                    a = np.asarray(blob[f])
+                    if a.dtype.kind not in ("U", "S"):
+                        continue
+                    for v in a.ravel().tolist():
+                        v = v.decode(errors="replace") if isinstance(v, bytes) else str(v)
+                        hit = [x for x in FORBIDDEN_FIELD_FRAGMENTS
+                               if x in v.lower()]
+                        if hit or "/" in v or "@" in v:
+                            leaks.append("%s = %r" % (f, v[:60]))
             if leaks:
                 bad += fail("key %s: %s carries %s"
                             % (tag, os.path.basename(path), ", ".join(leaks)))
-        ok.append("key %s: no per-site or per-host field in either shipped file"
-                  % tag)
+        ok.append("key %s: no per-site or per-host field NAME, and no string "
+                  "VALUE carrying one, in either shipped file" % tag)
 
     for line in ok:
         print("%s ok   %s" % (TAG, line))

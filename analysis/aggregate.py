@@ -104,6 +104,7 @@ def main(argv=None):
         _atomic_write(args.manifest, json.dumps(dict(
             utc=now, label=args.label, level=st.params.name, pkhash=st.pkhash,
             cnt=st.cnt, nfiles=len(parts), nbands=len(rows),
+            bands_absent_cnt=st.cnt_unbanded,
             nonempty_bands=nband, unreadable=len(bad),
             unreadable_examples=bad[:5],
             by_label=dict((k, dict(cnt=v[0], nbands=v[1]))
@@ -113,6 +114,11 @@ def main(argv=None):
     line = ("%s label=%s level=%s cnt=%d parts=%d bands=%d unreadable=%d "
             "pkhash=%s" % (now, args.label or "?", st.params.name, st.cnt,
                            len(parts), nband, len(bad), st.pkhash[:12]))
+    if st.cnt_unbanded:
+        # Reaches both --status and stdout, for the reason given at the same
+        # point in merge.py: the warning is on stderr and the durable record
+        # must carry the qualifier too.
+        line += " unbanded=%d" % st.cnt_unbanded
     if args.status:
         _atomic_write(args.status, line + "\n")
     if not args.quiet:

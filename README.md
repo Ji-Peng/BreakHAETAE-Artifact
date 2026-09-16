@@ -135,13 +135,20 @@ data/
   README.md            what ships, what does not, and why -- read this one
   demo/                two DEMONSTRATION key pairs, public and secret, one per
                        public-key format; generated fresh, not the paper's keys
-  campaign/            the three campaign PUBLIC keys; no secret vectors
+  campaign/            the three campaign public keys, their summed sufficient
+                       statistics (stats/) and their recovered secret vectors
+                       (truth/); `make campaign` recovers all three from these
 scripts/
   fetch_reference.sh   clone the pinned reference implementations, verify every
                        file against the pin, and re-verify on later runs
   make_demo_key.sh     generate your own demonstration key pair
   verify_demo.sh       run the verifier on both shipped formats
   check_campaign_keys.py  the campaign public keys against the paper's table
+  run_campaign.sh      `make campaign`: recover all three campaign keys, then
+                       verify each certificate from the public key alone
+  test_campaign_stats.py  checks on the shipped statistics, run before any
+                       recovery is attempted
+  convert_legacy_parts.py  the key-A conversion, shipped so it can be read
 collector/
   src/collector.c      the instrumented collector: signs a band, streams records
   build.sh             AVX2 build with a portable fallback; verifies record geometry

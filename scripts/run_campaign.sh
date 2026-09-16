@@ -53,8 +53,16 @@ keys=("$@")
 # recovered three keys and never established that would have shown that the
 # statistics are good and nothing at all about the guard around them.
 echo "[campaign] checking the shipped statistics before using them"
-if ! "$PY" "$HERE/scripts/test_campaign_stats.py"; then
-  trc=$?
+# CAPTURE THE STATUS BEFORE ANY TEST TOUCHES IT.  `if ! cmd; then trc=$?` reads
+# the status of the NEGATED pipeline, which is 0 whenever the branch is taken --
+# so this gate used to announce "did not pass their own checks (exit 0)" and
+# then return success, and `make campaign` exited 0 on a tree whose statistics
+# had just failed. A refusal that prints itself and returns 0 is the failure
+# this whole file is arranged against. Run, capture, then test the captured
+# value; never read $? inside a condition that has already consumed it.
+"$PY" "$HERE/scripts/test_campaign_stats.py"
+trc=$?
+if [ "$trc" -ne 0 ]; then
   echo "[campaign] the shipped statistics did not pass their own checks (exit $trc);" >&2
   echo "[campaign] not attempting any recovery on them." >&2
   exit "$trc"
