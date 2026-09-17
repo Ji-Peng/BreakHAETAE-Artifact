@@ -4,6 +4,7 @@ third_party/
 # Build output
 collector/bin/
 gpu/bin/
+analysis/fold_floor
 *.o
 *.log
 

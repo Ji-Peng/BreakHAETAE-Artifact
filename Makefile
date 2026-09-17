@@ -14,6 +14,14 @@
 # transcribing it (analysis/ntt.py).  Without that tree it exits 2 and says
 # CANNOT READ, which is not the same answer as a failed check.
 #
+# Three more analytic checks, each seconds, none needing a compiler except the
+# last (ANSI C, no dependencies):
+#     make compactness   # the paper's geometric thresholds, recomputed
+#     make fold-balanced # an INDEPENDENT re-derivation of the fold counts,
+#                        # plus the repaired (F4) labelling: V = 0/0/0
+#     make fold-floor    # the uniform-class floor over ALL 64513 rotation
+#                        # classes: V = m (252 and 504), never 0
+#
 # The pipeline itself (needs a compiler, and one pinned clone):
 #     make reference     # fetch and VERIFY the pinned reference trees
 #     make build         # build the AVX2 collector (default parameter set)
@@ -82,7 +90,8 @@ SAY_EXIT = case $$rc in \
 	  esac
 
 .PHONY: all reference build gpu gpu-kat gpu-sigverify gpu-acc-kat \
-        gpu-mutation selftest demo drill fold audit verify verify-demo hashes \
+        gpu-mutation selftest demo drill fold fold-balanced fold-floor \
+        compactness audit verify verify-demo hashes \
         demokey checkable campaign campaign-A campaign-B campaign-C clean help
 
 all: reference build selftest
@@ -279,6 +288,38 @@ checkable: reference fold audit verify-demo hashes
 fold:
 	@$(PY) analysis/fold.py
 
+# An INDEPENDENT re-derivation of the same fold counts, written from the paper's
+# definitions rather than from analysis/fold.py's quantiser factory: it shares no
+# code with that file, so agreement between the two is evidence and not an echo.
+# It also builds the repaired (F4) labelling and reports the self-dual arc widths
+# and centres for both.  Seconds, numpy only.  Exit 0 pass, 1 fail, 2 cannot run.
+fold-balanced:
+	@$(PY) analysis/fold_balanced.py
+
+# The floor of the violation count over the WHOLE uniform-width family: every one
+# of the 64513 rotation classes and every cyclic relabelling, at HAETAE-120 and
+# -260.  The shipped Python scan walks a band of one bin width plus the two
+# spares; this one walks all of it, and reaches the same floors, V = m.  C,
+# because the class count times the label count is more than Python wants; it is
+# single-threaded and finishes in about a second.
+#
+# Built with $(CC), which GNU make defaults to `cc` and you can override: this
+# program is ANSI C with no dependency beyond the standard library, so anything
+# that compiles C at all compiles it.  No AVX2, no reference tree, no numpy.
+fold-floor: analysis/fold_floor
+	@./analysis/fold_floor
+
+analysis/fold_floor: analysis/fold_floor.c
+	@$(CC) -O2 -o $@ $<
+
+# The paper's compactness table, recomputed from B0, B1, D and M_rep as carried
+# in analysis/params.py rather than transcribed.  Part (3) of the theorem makes
+# the closed form and the realised ratio agree by construction, so this is a
+# TRANSCRIPTION check and the target says so.  Instant, no data; numpy is
+# imported only through analysis.params.
+compactness:
+	@$(PY) analysis/compactness.py
+
 audit:
 	@$(PY) scripts/test_audit_recipe.py
 	@$(PY) analysis/audit_recipe.py
@@ -295,6 +336,6 @@ audit:
 # data/ is NOT touched: it is shipped input, not build output.
 clean:
 	@rm -rf collector/bin gpu/bin gpu/kat_work gpu/kat demo_work selftest_work \
-	        campaign_work \
+	        campaign_work analysis/fold_floor \
 	        collector/build_*.log analysis/__pycache__ scripts/__pycache__
 	@echo "cleaned (third_party/ and data/ kept; third_party/ is refetched by hand)"

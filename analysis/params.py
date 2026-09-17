@@ -40,6 +40,11 @@ from typing import Dict, Tuple
 
 import numpy as np
 
+if __package__:                         # the numpy floor; see analysis/_numpy_req.py
+    from . import _numpy_req            # noqa: F401  (checks at import time)
+else:                                   # run as a script: siblings are on sys.path
+    import _numpy_req                   # noqa: F401
+
 # Shared by all three levels (params.h defines these outside the mode branch).
 Q = 64513
 SEEDBYTES = 32
@@ -69,6 +74,13 @@ class ParamSet:
     tau: int
     alpha_hint: int
     polyq_packedbytes: int
+    # The two rejection radii and the nominal repetition rate, as printed in the
+    # paper's parameter table.  They are not used by the recovery pipeline; they
+    # exist so that `analysis/compactness.py` recomputes the geometric thresholds
+    # from constants that live in ONE place, rather than transcribing them.
+    B0: float
+    B1: float
+    M_rep: float
     q: int = Q
     seedbytes: int = SEEDBYTES
 
@@ -91,6 +103,16 @@ class ParamSet:
     @property
     def LN(self) -> int:
         return self.L * self.N
+
+    @property
+    def D(self) -> int:
+        """Ambient real dimension of the mask/response vector, (K + l) * N.
+
+        The response carries l = L polynomials and the hint half carries K, so
+        the hyperball of the compactness model lives in R^{(K+L)N}: 1536, 2304
+        and 2816 at the three levels.  Derived, not transcribed.
+        """
+        return (self.K + self.L) * self.N
 
     @property
     def ntot(self) -> int:
@@ -158,11 +180,14 @@ class ParamSet:
 
 
 HAETAE120 = ParamSet(mode=2, name="HAETAE-120", N=256, K=2, L=4, d=1,
-                     tau=58, alpha_hint=512, polyq_packedbytes=480)
+                     tau=58, alpha_hint=512, polyq_packedbytes=480,
+                     B0=9846.02, B1=9838.98, M_rep=6.0)
 HAETAE180 = ParamSet(mode=3, name="HAETAE-180", N=256, K=3, L=6, d=1,
-                     tau=80, alpha_hint=512, polyq_packedbytes=480)
+                     tau=80, alpha_hint=512, polyq_packedbytes=480,
+                     B0=18314.98, B1=18307.70, M_rep=5.0)
 HAETAE260 = ParamSet(mode=5, name="HAETAE-260", N=256, K=4, L=7, d=0,
-                     tau=128, alpha_hint=256, polyq_packedbytes=512)
+                     tau=128, alpha_hint=256, polyq_packedbytes=512,
+                     B0=22343.66, B1=22334.95, M_rep=6.0)
 
 ALL: Tuple[ParamSet, ...] = (HAETAE120, HAETAE180, HAETAE260)
 BY_MODE: Dict[int, ParamSet] = dict((p.mode, p) for p in ALL)

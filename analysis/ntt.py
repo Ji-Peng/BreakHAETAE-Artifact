@@ -38,6 +38,11 @@ import re
 
 import numpy as np
 
+if __package__:                         # the numpy floor; see analysis/_numpy_req.py
+    from . import _numpy_req            # noqa: F401  (checks at import time)
+else:                                   # run as a script: siblings are on sys.path
+    import _numpy_req                   # noqa: F401
+
 # ---------------------------------------------------------------------------
 # 1. Floating-point negacyclic FFT, used by the accumulator and the estimator.
 # ---------------------------------------------------------------------------

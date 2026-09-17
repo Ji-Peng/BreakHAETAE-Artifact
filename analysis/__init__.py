@@ -45,9 +45,20 @@ around them:
     solver can produce a vector that satisfies the public-key relation exactly
     while containing none of the real errors.  See `pk.solve_syndrome`.
 
-Dependencies: numpy, and Python 3.8 or newer.  Nothing else.
+Dependencies: numpy (>= 1.19, < 3; see requirements.txt at the artifact
+root, and analysis/_numpy_req.py, which enforces the lower bound at import
+time), and Python 3.8 or newer.  Nothing else.
 """
 
+# The numpy floor.  This line covers `import analysis...`; every module here
+# that imports numpy also imports _numpy_req directly, because the artifact's
+# own commands run these files as SCRIPTS and a script run never executes this
+# __init__.  A guard placed only here would never fire.
+from . import _numpy_req  # noqa: F401,E402
+
+# Unchanged on purpose: the analytic checks (fold, fold_balanced, compactness)
+# are entry points run as scripts, not part of the pipeline surface, and listing
+# them here would make `from analysis import *` import and execute them.
 __all__ = ["params", "ntt", "alloc", "accumulator", "stats", "aggregate",
            "estimate", "pk", "merge", "verify"]
 

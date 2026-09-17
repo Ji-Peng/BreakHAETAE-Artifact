@@ -260,6 +260,11 @@ from itertools import combinations
 
 import numpy as np
 
+if __package__:                         # the numpy floor; see analysis/_numpy_req.py
+    from . import _numpy_req            # noqa: F401  (checks at import time)
+else:                                   # run as a script: siblings are on sys.path
+    import _numpy_req                   # noqa: F401
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 _ART = os.path.normpath(os.path.join(HERE, ".."))
 _THIRD = os.environ.get("HAETAE_REF") or os.path.join(_ART, "third_party", "haetae-ref")

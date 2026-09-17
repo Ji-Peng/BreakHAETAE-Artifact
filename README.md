@@ -21,7 +21,17 @@ and one command that runs all four in order:
 make checkable
 ```
 
-`make fold`, `make audit` and `make hashes` need only Python 3.8 and numpy. `make verify-demo` additionally needs the HAETAE tree `make reference` clones -- a pinned clone, still no compiler -- because the exact GF($q$) transform reads its twiddle table out of the reference source rather than transcribing it (`analysis/ntt.py` says why). In a tree that has never fetched the reference it exits `2` and says `CANNOT READ`, which is deliberately not the same answer as a failed check.
+Three more analytic checks sit alongside them, each a few seconds:
+
+```bash
+make compactness   # the paper's geometric thresholds, recomputed from B0, B1, D, M_rep
+make fold-balanced # an independent re-derivation of the fold counts, and the repaired labelling
+make fold-floor    # the uniform-class floor over all 64513 rotation classes (needs cc)
+```
+
+`make compactness` recomputes every cell of the compactness table from the radii, the dimension $D = (K+\ell)N$ and the nominal repetition rate carried in `analysis/params.py`, and fails if any of them disagrees with the paper at the precision the table prints. Because part (3) of the theorem makes the closed form and the realised ratio agree by construction, that is a **transcription** check and the script says so; it verifies that the table was computed from the parameter table, not that the theorem holds. `make fold-balanced` re-derives the deployed and the repaired (F4) labelling from the paper's definitions, sharing no code with `analysis/fold.py`, and reproduces $756/756/1512$ and $0/0/0$ together with the self-dual arc widths and centres. `make fold-floor` builds one small ANSI C program and scans **every** rotation class of the uniform-width family rather than a band of them, reaching the floor $V = m$ -- $252$ at HAETAE-120 and $504$ at HAETAE-260, never zero. Each of the three prints what it checked and a `PASS`/`FAIL`, each exits `0`, `1` or `2` on the same convention as the rest of the tree, and each takes `--selftest`, which re-runs it against a deliberately wrong expected value and requires the check to go red.
+
+`make fold`, `make audit`, `make hashes`, `make compactness` and `make fold-balanced` need only Python 3.8 and numpy. `make verify-demo` additionally needs the HAETAE tree `make reference` clones -- a pinned clone, still no compiler -- because the exact GF($q$) transform reads its twiddle table out of the reference source rather than transcribing it (`analysis/ntt.py` says why). In a tree that has never fetched the reference it exits `2` and says `CANNOT READ`, which is deliberately not the same answer as a failed check.
 
 The pipeline is the fifth piece. It needs a C compiler and that same pinned clone:
 
@@ -131,6 +141,7 @@ LICENSE                the MIT licence this artifact's own code is under
 THIRD_PARTY_NOTICES.md the upstream copyright and MIT licence notice, and
                        exactly which files it covers
 Makefile               the entry point; every target is a one-liner below
+requirements.txt       the numpy pin (>= 1.19, < 3), and why each bound is there
 data/
   README.md            what ships, what does not, and why -- read this one
   demo/                two DEMONSTRATION key pairs, public and secret, one per
@@ -165,7 +176,13 @@ analysis/
   verify.py            check one certificate: a public key and a candidate
   drill.py             the endgame on synthetic instances; two instance models
   fold.py              exhaustive fold enumeration
+  fold_balanced.py     the same counts re-derived independently, plus the
+                       repaired (F4) labelling; shares no code with fold.py
+  fold_floor.c         the uniform-class floor over ALL 64513 rotation classes
+                       (`make fold-floor`); ANSI C, about a second
+  compactness.py       the paper's geometric thresholds, recomputed
   audit_recipe.py      quantizer diagnostics and supplied pilot-route scope
+  _numpy_req.py        the numpy floor, enforced at import time
 gpu/                   the CUDA collector and accumulator, and their KATs
   run_mutation_suite.sh  every mutation test and negative control, in one
                        command (`make gpu-mutation`): the proof that those
@@ -198,7 +215,7 @@ Because collectors on different devices must not consume the same message counte
 
 ## Requirements
 
-A C compiler with AVX2 (the portable fallback builds without it, at about a third of the throughput), Python 3.8 or later, numpy, and `git` for the two pinned clones. The CUDA path additionally needs `nvcc` and a GPU; everything else runs without one.
+A C compiler with AVX2 (the portable fallback builds without it, at about a third of the throughput), Python 3.8 or later, numpy in the range `numpy>=1.19,<3` pinned by `requirements.txt` at this root (`python3 -m pip install -r requirements.txt`), and `git` for the two pinned clones. The lower bound is enforced rather than requested: `analysis/_numpy_req.py` refuses an older numpy at import time, from every `analysis/` module that imports numpy and not only from the package `__init__` (the two helper scripts under `scripts/` reach it through the modules they import), because the commands above run these files as scripts and a script run never executes that `__init__`. The reason for the floor is that integer floor division and modulo on negative operands -- which both fold quantisers and the GF($q$) endgame reduction are written in terms of -- would otherwise differ silently rather than fail. The upper bound is caution at install time and is deliberately **not** asserted in code: numpy 3 does not exist yet, so asserting against it would refuse a future environment on no evidence. `make fold-floor` needs `cc`, but nothing else -- the program is ANSI C with no dependency beyond the standard library. The CUDA path additionally needs `nvcc` and a GPU; everything else runs without one.
 
 ## The reference implementation is not modified
 

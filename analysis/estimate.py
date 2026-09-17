@@ -58,6 +58,11 @@ import math
 
 import numpy as np
 
+if __package__:                         # the numpy floor; see analysis/_numpy_req.py
+    from . import _numpy_req            # noqa: F401  (checks at import time)
+else:                                   # run as a script: siblings are on sys.path
+    import _numpy_req                   # noqa: F401
+
 try:
     from . import ntt as ntt_mod, params as params_mod
 except ImportError:                      # executed as a script, not imported
