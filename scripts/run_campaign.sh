@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Recover each of the paper's three campaign keys from the sufficient statistics
+# Recover each of the paper's four campaign keys from the sufficient statistics
 # shipped under data/campaign/stats/, with the public pipeline and nothing else.
 #
 # For each key this runs, in order:
@@ -21,14 +21,16 @@
 # final coefficient agreement, which is printed after the certificate and not
 # used to reach it.  verify.py is not given it at all.
 #
-# WHAT THIS DOES NOT DO: it does not reproduce the paper's recovery table.  The
-# table pins, for each key, the FIRST pass on which the criterion held, and
-# those intermediate products were overwritten by later merges.  What ships is a
-# later merged state per key, so the readings below are the readings AT THE
-# SHIPPED COUNT and differ from the table's cells.  README.md says which state
-# each file is.
+# WHAT THIS DOES NOT DO, FOR THREE OF THE FOUR KEYS: it does not reproduce the
+# paper's recovery table.  The table pins, for each key, the FIRST pass on which
+# the criterion held.  For keys A, B and C those intermediate products were
+# overwritten by later merges, so what ships is a later merged state and the
+# readings below are the readings AT THE SHIPPED COUNT, not the table's cells.
+# Key D is the exception: its first-certifying pass was frozen read-only as it
+# was written, so the state that ships for it IS the state the table pins.
+# data/README.md says which state each file is, one key at a time.
 #
-# Usage: run_campaign.sh [A|B|C ...]        (default: all three)
+# Usage: run_campaign.sh [A|B|C|D ...]      (default: all four)
 # Exit 0 every key recovered and verified, 1 one did not, 2 an input was
 # missing or unreadable -- which is not a failed recovery.
 set -uo pipefail
@@ -46,11 +48,11 @@ note_noread() { [ "$rc" -eq "$EX_FAIL" ] || rc=$EX_NOREAD; }
 mkdir -p "$WORK" || { echo "[campaign] CANNOT create $WORK" >&2; exit $EX_NOREAD; }
 
 keys=("$@")
-[ "${#keys[@]}" -eq 0 ] && keys=(A B C)
+[ "${#keys[@]}" -eq 0 ] && keys=(A B C D)
 
 # Check the shipped files BEFORE recovering anything.  The one that matters is
 # that the key-A aggregate is refused by the loader without the flag; a run that
-# recovered three keys and never established that would have shown that the
+# recovered four keys and never established that would have shown that the
 # statistics are good and nothing at all about the guard around them.
 echo "[campaign] checking the shipped statistics before using them"
 # CAPTURE THE STATUS BEFORE ANY TEST TOUCHES IT.  `if ! cmd; then trc=$?` reads
@@ -73,8 +75,8 @@ fi
 # so it declares the gap and the loader refuses it without the flag below.  That
 # refusal is the point and the flag is deliberately not hidden in a variable
 # somewhere: it is on the command line every time.
-pk_of()    { case "$1" in A) echo keyA_haetae120.pk;; B) echo keyB_haetae120.pk;; C) echo keyC_haetae260.pk;; esac; }
-agg_of()   { case "$1" in A) echo keyA_haetae120.npz;; B) echo keyB_haetae120.npz;; C) echo keyC_haetae260.npz;; esac; }
+pk_of()    { case "$1" in A) echo keyA_haetae120.pk;; B) echo keyB_haetae120.pk;; C) echo keyC_haetae260.pk;; D) echo keyD_haetae120.pk;; esac; }
+agg_of()   { case "$1" in A) echo keyA_haetae120.npz;; B) echo keyB_haetae120.npz;; C) echo keyC_haetae260.npz;; D) echo keyD_haetae120.npz;; esac; }
 flags_of() { case "$1" in A) echo --allow-legacy-bands;; *) echo "";; esac; }
 
 SUMMARY="$WORK/summary.txt"
@@ -159,9 +161,12 @@ ground truth shipped beside the statistics and no adversary has them.  pk_zero
 and the alphabet come from analysis/verify.py, which was given the public key
 and the candidate and nothing else.
 
-These are the readings AT THE SHIPPED COUNT.  They are not the paper's recovery
-table, whose cells pin the first pass on which the criterion held for each key;
-those intermediate products were overwritten by later merges and do not survive.
+For keys A, B and C these are the readings AT THE SHIPPED COUNT, and they are
+not the paper's recovery table: its cells pin the first pass on which the
+criterion held, and for those three keys that pass was overwritten by later
+merges and does not survive.  For key D it does survive -- its first-certifying
+pass was frozen as it was written -- so key D's row is the one place where these
+readings and the table are the same reading.
 TAIL
 
 case "$rc" in

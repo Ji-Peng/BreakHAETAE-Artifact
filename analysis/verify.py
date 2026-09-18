@@ -7,7 +7,7 @@ success criterion of `pk.py` holds, and that criterion is a CONJUNCTION:
 
 This driver evaluates it and prints the two halves SEPARATELY, on every run,
 whether they pass or fail.  Printing only a verdict would hide which half is
-doing the work, and that is not a hypothetical: two of the three recoveries this
+doing the work, and that is not a hypothetical: two of the four recoveries this
 package documents decided on bare pk_zero and had their alphabet half checked
 only afterwards.  The second half is what makes pk_zero a certificate at all --
 once the enumerated support spans the K*N syndrome columns a solution exists for

@@ -12,12 +12,12 @@ from a public key alone, and those two are all this script decides:
 The other six rows -- the signature counts, the correlation, the rounding-error
 counts, the endgame support, pk_zero and the coefficient agreement -- are
 properties of a campaign, not of a key, and nothing in THIS script recomputes
-them.  A reader who runs it has confirmed that the three keys the paper names
+them.  A reader who runs it has confirmed that the four keys the paper names
 are real keys with the hashes it prints.  That is a small claim, and it is
 deliberately the only one this script makes.
 
 The larger one is a different command.  `make campaign` runs the pipeline on the
-campaign sufficient statistics under data/campaign/stats/ and recovers all three
+campaign sufficient statistics under data/campaign/stats/ and recovers all four
 signing keys from them; what it establishes, and the sense in which it does NOT
 reproduce that table cell for cell, is set out in data/README.md and in the
 claim table of README.md.  Keep the two apart: this script needs nothing but a
@@ -59,6 +59,7 @@ EXPECTED = (
     ("Key A", "data/campaign/keyA_haetae120.pk", "HAETAE-120", "019af309"),
     ("Key B", "data/campaign/keyB_haetae120.pk", "HAETAE-120", "ba56ec97"),
     ("Key C", "data/campaign/keyC_haetae260.pk", "HAETAE-260", "aa50aac0"),
+    ("Key D", "data/campaign/keyD_haetae120.pk", "HAETAE-120", "4dd54038"),
 )
 
 

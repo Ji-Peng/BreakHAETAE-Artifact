@@ -2,7 +2,7 @@
 
 WHY THIS EXISTS
 ---------------
-One of the three campaign statistics sets shipped under `data/campaign/stats/`
+One of the four campaign statistics sets shipped under `data/campaign/stats/`
 was written by a collector older than the file format the rest of this pipeline
 reads.  Those parts carry the sufficient statistics and the signature count and
 nothing else: no public-key hash, and no message band.  `analysis/stats.py`

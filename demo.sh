@@ -9,8 +9,8 @@
 #
 # It does NOT recover a key, and it is not meant to.  The correlation grows as
 # rho^2 = cnt/(cnt + T_0) with T_0 on the order of 1e11, so at the default
-# scale here rho is essentially zero.  The three recoveries in the paper each
-# consumed about 1e12 signatures.  Scale up with SIGS and JOBS if you want to
+# scale here rho is essentially zero.  The four recoveries in the paper each
+# consumed on the order of 1e12 signatures.  Scale up with SIGS and JOBS if you want to
 # watch rho move, but the gap is many orders of magnitude and no artifact
 # evaluation closes it.
 #

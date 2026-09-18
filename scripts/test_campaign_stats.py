@@ -14,7 +14,7 @@ Four of them, and the first is the one that matters:
   2. The same file loads with the flag, and the count it then reports is the
      count in its header, not a repaired one.
 
-  3. The other two aggregates carry real bands and are accepted with NO flag,
+  3. The other three aggregates carry real bands and are accepted with NO flag,
      and their bands are pairwise disjoint and account for every signature.
      This is what stops check 1 from being a property of the loader rather than
      of the file: a loader that refused everything would also pass check 1.
@@ -23,8 +23,10 @@ Four of them, and the first is the one that matters:
      key beside it, recomputed here from the bytes, and every truth vector
      records the same hash and lies in that level's legal alphabet.
 
-  5. No shipped aggregate or truth file carries a per-site identifier, in a
-     field NAME or in a string field's VALUE.  The campaign aggregates these
+  5. Every shipped aggregate and truth file carries EXACTLY the members the
+     shipped format defines -- an allowlist, so a member that travelled is red
+     whatever it is named -- and no per-site identifier in a field NAME or in a
+     string field's VALUE.  The campaign aggregates these
      were built from carried per-site names and counts; those are operational
      identifiers and were dropped in the conversion rather than in the export,
      so a copy of the file taken from anywhere is clean.  This is a shape check
@@ -53,13 +55,34 @@ TAG = "[campaign-stats]"
 
 KEYS = (("A", "keyA_haetae120", True),
         ("B", "keyB_haetae120", False),
-        ("C", "keyC_haetae260", False))
+        ("C", "keyC_haetae260", False),
+        ("D", "keyD_haetae120", False))
 
 # Field-name fragments that identify a machine, an account or a site.  These are
 # a SHAPE, not a list of the project's site names: the point is that no such
 # field exists at all, so naming the real ones here would be both unnecessary
 # and the kind of thing this file must not contain.
 FORBIDDEN_FIELD_FRAGMENTS = ("site", "host", "node", "account", "user", "path")
+
+# THE FIELD SET IS AN ALLOWLIST, and that is the difference that matters.  The
+# fragment list above can only refuse a name somebody thought of; the campaign
+# aggregates these were reduced from carried `by_site_names`, `by_site_arms`,
+# `treekat` and `agg_utc`, and of those four only the first two are named by any
+# fragment.  A file is accepted here when its members are EXACTLY this set, so a
+# member that travelled is red whatever it is called.  `bands_absent_cnt` is the
+# one optional member: only the legacy aggregate declares it.
+AGG_FIELDS = frozenset(stats_mod.SUM_KEYS) | frozenset((
+    "N", "K", "L", "M", "mode", "cnt", "fmt", "pkhash",
+    "bands_lo", "bands_hi",
+    "by_label_names", "by_label_cnts", "by_label_nbands", "nfiles"))
+# Two optional members, for different reasons.  `bands_absent_cnt` is declared
+# only by the legacy aggregate.  `agg_utc` is the time the aggregate was summed:
+# `stats.write_agg` writes it, so the three files converted in 2026-09 carry it,
+# and the key-D conversion drops it because there the timestamp was the
+# campaign's own merge time rather than a conversion's, which is operational
+# metadata and belongs with the per-collector provenance that went with it.
+AGG_FIELDS_OPTIONAL = frozenset((stats_mod.BANDLESS_KEY, "agg_utc"))
+TRUTH_FIELDS = frozenset(("s1_true", "s2_true", "pkhash", "level"))
 
 
 def fail(msg):
@@ -175,6 +198,11 @@ def main():
                       % (tag, pkhash[:12], ps.name))
 
         # ---- 5 --------------------------------------------------------------
+        # WHETHER THIS KEY PASSED IS TRACKED, not assumed.  The ok line below
+        # used to be appended unconditionally, so a key whose file carried a
+        # stray member printed a FAIL and an "ok ... members are exactly the
+        # shipped set" about the same file in the same run.
+        clean5 = True
         for path in (agg, truth):
             with np.load(path, allow_pickle=False) as blob:
                 leaks = [f for f in blob.files
@@ -195,11 +223,27 @@ def main():
                                if x in v.lower()]
                         if hit or "/" in v or "@" in v:
                             leaks.append("%s = %r" % (f, v[:60]))
+                want = (AGG_FIELDS if path == agg else TRUTH_FIELDS)
+                allowed = want | (AGG_FIELDS_OPTIONAL if path == agg
+                                  else frozenset())
+                extra = sorted(set(blob.files) - allowed)
+                missing = sorted(want - set(blob.files))
+                if extra:
+                    leaks.append("members that are not in the shipped set: %s"
+                                 % ", ".join(extra))
+                if missing:
+                    clean5 = False
+                    bad += fail("key %s: %s is missing %s, so the field-set "
+                                "check above had less to look at than it should"
+                                % (tag, os.path.basename(path),
+                                   ", ".join(missing)))
             if leaks:
+                clean5 = False
                 bad += fail("key %s: %s carries %s"
                             % (tag, os.path.basename(path), ", ".join(leaks)))
-        ok.append("key %s: no per-site or per-host field NAME, and no string "
-                  "VALUE carrying one, in either shipped file" % tag)
+        if clean5:
+            ok.append("key %s: members are exactly the shipped set, no per-site "
+                      "field NAME, and no string VALUE carrying one" % tag)
 
     for line in ok:
         print("%s ok   %s" % (TAG, line))

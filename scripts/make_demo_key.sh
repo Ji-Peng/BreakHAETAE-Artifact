@@ -13,8 +13,9 @@
 # purpose, because a key whose only job is to exercise a checker has nothing to
 # protect.  They are NOT the keys the paper recovers, and no file this script
 # writes has anything to do with the campaigns: `data/campaign/` carries the
-# three campaign PUBLIC keys and nothing else, and their secret vectors are not
-# distributed.  See data/README.md.
+# four campaign public keys, their sufficient statistics and their secret
+# vectors, which is a separate directory with its own README.  See
+# data/README.md.
 #
 # Usage:  scripts/make_demo_key.sh <2|3|5> <output directory> [basename]
 #

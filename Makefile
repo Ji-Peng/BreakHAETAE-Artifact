@@ -4,7 +4,7 @@
 #     make fold          # exhaustive fold enumeration: 0/0/0 vs 756/756/1512
 #     make audit         # the structural diagnostics on ML-DSA and on HAETAE (not a proof checker)
 #     make verify-demo   # recovery certificates, both d=0 and d=1 formats
-#     make hashes        # the three campaign PUBLIC keys vs the paper's table
+#     make hashes        # the four campaign PUBLIC keys vs the paper's table
 # and one command that runs all four in order:
 #     make checkable
 #
@@ -29,11 +29,11 @@
 #     make demo          # a small collect -> aggregate -> estimate run
 #     make drill         # the endgame and its certificate, synthetic instances
 #
-# The three campaign keys, from the statistics shipped under data/campaign/:
-#     make campaign      # recover all three, then verify each from the public
+# The four campaign keys, from the statistics shipped under data/campaign/:
+#     make campaign      # recover all four, then verify each from the public
 #                        # key alone.  Needs `make reference` and numpy, no
-#                        # compiler.  Under two minutes on a workstation.
-#     make campaign-A|-B|-C   # one key at a time
+#                        # compiler.  A few minutes on a workstation.
+#     make campaign-A|-B|-C|-D   # one key at a time
 #
 # The CUDA path (needs nvcc and a GPU; nothing in the paper depends on it):
 #     make gpu           # the CUDA collector and accumulator
@@ -64,7 +64,7 @@
 # `make demo` does NOT recover a key and does not pretend to: the campaigns in
 # the paper consumed about 1e12 signatures each, and a run of demo size sits at
 # a correlation near zero by construction.  The campaign SUFFICIENT STATISTICS
-# do ship, under data/campaign/stats/, and `make campaign` recovers all three
+# do ship, under data/campaign/stats/, and `make campaign` recovers all four
 # keys from them; the raw signature streams they were reduced from do not ship
 # and are not needed.  See README.md and data/README.md.
 
@@ -92,7 +92,8 @@ SAY_EXIT = case $$rc in \
 .PHONY: all reference build gpu gpu-kat gpu-sigverify gpu-acc-kat \
         gpu-mutation selftest demo drill fold fold-balanced fold-floor \
         compactness audit verify verify-demo hashes \
-        demokey checkable campaign campaign-A campaign-B campaign-C clean help
+        demokey checkable campaign campaign-A campaign-B campaign-C \
+        campaign-D clean help
 
 all: reference build selftest
 
@@ -220,28 +221,30 @@ verify:
 verify-demo:
 	@bash scripts/verify_demo.sh; rc=$$?; $(SAY_EXIT); exit $$rc
 
-# The three campaign PUBLIC keys against the paper's recovery table.  Two rows
+# The four campaign PUBLIC keys against the paper's recovery table.  Two rows
 # of that table are decidable from a public key -- the parameter set and the
 # hash prefix -- and this checks those two and says so.
 hashes:
 	@$(PY) scripts/check_campaign_keys.py
 
-# Recover the paper's three campaign keys from the sufficient statistics shipped
+# Recover the paper's four campaign keys from the sufficient statistics shipped
 # under data/campaign/stats/, with the public pipeline: merge and force the
 # endgame, then re-decide the criterion with analysis/verify.py, which is given
 # the public key and the candidate and no ground truth at all.
 #
 # Needs `make reference` (the twiddle table, as verify-demo does) and numpy.  No
 # compiler, no collection, no network beyond that clone.  Measured on a 14-core
-# workstation: about 15 s for key A, 30 s for key B and 70 s for key C, so under
-# two minutes for all three.
+# workstation: about 15 s for key A, 30 s for key B, 70 s for key C and 55 s
+# for key D, so under three minutes for all four.
 #
-# THIS IS NOT THE PAPER'S RECOVERY TABLE.  That table pins the first pass on
-# which the criterion held for each key, and those intermediate products were
-# overwritten by later merges.  What ships is a later merged state per key, so
-# what this target establishes is that the public pipeline recovers each key
-# from the shipped statistics, with the readings it prints at the shipped count.
-# README.md says which state each file is.
+# THIS IS NOT THE PAPER'S RECOVERY TABLE, FOR THREE OF THE FOUR KEYS.  That
+# table pins the first pass on which the criterion held for each key.  For keys
+# A, B and C those intermediate products were overwritten by later merges, so
+# what ships is a later merged state and what this target establishes for them
+# is that the public pipeline recovers each key from the shipped statistics,
+# with the readings it prints at the shipped count.  Key D's first-certifying
+# pass was frozen read-only as it was written, so for that key the shipped state
+# and the table's row are the same state.  README.md says which is which.
 #
 # Exit 0 all recovered and verified, 1 one did not, 2 an input could not be
 # read -- which is not a failed recovery.
@@ -256,6 +259,9 @@ campaign-B: reference
 
 campaign-C: reference
 	@bash scripts/run_campaign.sh C
+
+campaign-D: reference
+	@bash scripts/run_campaign.sh D
 
 # Generate your own demonstration key pair with the reference implementation,
 # instead of taking ours on trust:  make demokey HPA_MODE=2 OUT=/tmp/mykey

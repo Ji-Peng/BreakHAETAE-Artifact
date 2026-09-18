@@ -23,21 +23,24 @@ make demokey HPA_MODE=2 OUT=/tmp/mykey     # or HPA_MODE=3, HPA_MODE=5
 
 That one needs a compiler and `make reference`, since it calls the reference implementation's own key generation. Checking the pairs already here does not need a compiler, but it does need `make reference`: the exact GF($q$) transform reads its twiddle table out of the reference source rather than transcribing it, so in a tree that has never fetched the reference the verifier exits 2 and says CANNOT READ instead of reporting a failed check.
 
-## `campaign/` -- the three recovered keys, their statistics, and their truth
+## `campaign/` -- the four recovered keys, their statistics, and their truth
 
 ```
 campaign/keyA_haetae120.pk          992 B   key A of the paper's recovery table
 campaign/keyB_haetae120.pk          992 B   key B
 campaign/keyC_haetae260.pk         2080 B   key C
+campaign/keyD_haetae120.pk          992 B   key D
 campaign/stats/keyA_haetae120.npz    61 KB  summed sufficient statistics, key A
 campaign/stats/keyB_haetae120.npz   123 KB  key B
 campaign/stats/keyC_haetae260.npz   235 KB  key C
+campaign/stats/keyD_haetae120.npz   258 KB  key D
 campaign/truth/keyA.npz             2.5 KB  s1_true (3, 256), s2_true (2, 256), int8
 campaign/truth/keyB.npz             2.5 KB  s1_true (3, 256), s2_true (2, 256), int8
 campaign/truth/keyC.npz             3.8 KB  s1_true (6, 256), s2_true (4, 256), int8
+campaign/truth/keyD.npz             2.5 KB  s1_true (3, 256), s2_true (2, 256), int8
 ```
 
-`make hashes` confirms the three public keys against the hash prefixes the paper's recovery table prints, which is a check on the keys alone and needs nothing else. `make campaign` is the larger one: it runs the shipped pipeline on the statistics and recovers all three signing keys, in under two minutes on a workstation.
+`make hashes` confirms the four public keys against the hash prefixes the paper's recovery table prints, which is a check on the keys alone and needs nothing else. `make campaign` is the larger one: it runs the shipped pipeline on the statistics and recovers all four signing keys, in a few minutes on a workstation.
 
 ### The statistics
 
@@ -48,8 +51,11 @@ Each file is a **merged state of its campaign**, and which state matters:
 - **key A** -- the parts held in the campaign's own recovery archive, summed here: $950$ part files, $\mathrm{cnt} = 1270660657600$.
 - **key B** -- the final merged pass of 2026-08-05, $\mathrm{cnt} = 1231726581461$.
 - **key C** -- the $21$ per-site aggregates of the 2026-08-15 to 2026-08-24 collection, summed with `analysis/aggregate.py`: $\mathrm{cnt} = 4601561006185$.
+- **key D** -- the pass on which the criterion first held, 2026-09-17: $\mathrm{cnt} = 1237790118118$.
 
-None of these is the pass the paper's table pins. That table reports, for each key, the **first** pass on which the success criterion held, and every merge overwrote the recovered candidate and the merged aggregate in place, so those exact intermediate products no longer exist. What `make campaign` establishes is therefore not the table: it is that the public pipeline recovers each of the three keys from the statistics shipped here, with the readings it prints at the count shipped here. The top-level `README.md` maps that onto the table's rows.
+The first three are **not** the pass the paper's table pins. That table reports, for each key, the **first** pass on which the success criterion held, and for those three every later merge overwrote the recovered candidate and the merged aggregate in place, so those exact intermediate products no longer exist. What `make campaign` establishes for them is therefore not the table: it is that the public pipeline recovers each key from the statistics shipped here, with the readings it prints at the count shipped here.
+
+**Key D is the exception, and it is the one to run first.** Its first-certifying pass was copied to read-only storage as it was written, before any later merge could overwrite it, so the file shipped here *is* that pass. Running `make campaign-D` reproduces the paper's key D row directly: the count, the correlation, the rounding-error count and the endgame support are the same readings, not a later state's. Key D is also the one key here signed by the official HAETAE 1.1.2 release. The top-level `README.md` maps all of this onto the table's rows.
 
 ### The one file the loader refuses by default
 
@@ -59,11 +65,13 @@ The public-key hash was added during the conversion, computed from `campaign/key
 
 That gap is data rather than silence. The file declares it, in the header field `bands_absent_cnt`, and `analysis/stats.py` **refuses to load it** unless `--allow-legacy-bands` is passed, which prints the gap on stderr at every load and every merge. An aggregate carrying an empty band list instead would have sailed through a check that had nothing to look at, which is the vacuous-invariant trap the top-level README names. `scripts/test_campaign_stats.py` asserts the refusal, and `scripts/convert_legacy_parts.py` is the conversion itself, shipped so that it can be read rather than taken on trust.
 
-The other two files carry real bands -- $4032$ for key B, $8620$ for key C -- and are accepted with no flag, their bands pairwise disjoint and their widths summing exactly to the count.
+The other three files carry real bands -- $4032$ for key B, $8620$ for key C, $12688$ for key D -- and are accepted with no flag, their bands pairwise disjoint and their widths summing exactly to the count.
+
+Key D's aggregate and truth were reduced from its campaign's own files by `scripts/convert_campaign_key.py`, which ships for the same reason: the campaign aggregate carried per-collector provenance, and that names machines, so it was dropped in the conversion rather than at export time. Nothing checkable went with it. The label a shipped aggregate carries is read only to sum a ledger and to refuse self-test data, and no recovery reads it at all, while the bands -- which are what invariant 3 actually decides -- ship in full. The public-key hash in the output is not copied from the input either: it is recomputed from the shipped public key, and the conversion refuses outright if the two disagree.
 
 ### The truth vectors
 
-`truth/key{A,B,C}.npz` hold `s1_true` and `s2_true`, as `int8`, in the same shapes the demonstration certificates use. They let `rho`, `n_err` and the coefficient-agreement row be recomputed; `merge.py` reads them behind `--truth` and prints every readout that depends on them under a `MONITORING` heading, because an adversary has none of them and a decision that consulted one would make the demonstration circular. `analysis/verify.py` has no ground-truth input at all and ignores these fields when it finds them in a candidate.
+`truth/key{A,B,C,D}.npz` hold `s1_true` and `s2_true`, as `int8`, in the same shapes the demonstration certificates use. They let `rho`, `n_err` and the coefficient-agreement row be recomputed; `merge.py` reads them behind `--truth` and prints every readout that depends on them under a `MONITORING` heading, because an adversary has none of them and a decision that consulted one would make the demonstration circular. `analysis/verify.py` has no ground-truth input at all and ignores these fields when it finds them in a candidate.
 
 **Shipping them discloses nothing the statistics do not already disclose.** The statistics determine each key through the public pipeline -- that is exactly what `make campaign` demonstrates, from the public key alone -- so the secret is already in this directory whether or not the vectors are beside it. What the vectors add is the ability to check the monitoring columns rather than take them on trust. These are experiment keys: they were generated for these measurements, they signed nothing outside them, and they protect nothing.
 
